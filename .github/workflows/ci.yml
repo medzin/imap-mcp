@@ -22,4 +22,21 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: cog check --ignore-merge-commits "$BASE..$HEAD_SHA"
-      - run: mise run check
+      - run: mise run lint
+      - name: Run unit and integration tests
+        id: tests
+        shell: bash
+        run: |
+          go test -count=1 -json -coverpkg=./... -coverprofile="$RUNNER_TEMP/tests.cover" ./... |
+            tee "$RUNNER_TEMP/tests.json" |
+            jq -jr '.Output // empty'
+      - name: Summarize tests and coverage
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        run: bash scripts/test-report.sh "${{ steps.tests.outcome }}"
+      - name: Upload HTML coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: ${{ runner.temp }}/coverage.html
+          if-no-files-found: error
+      - run: mise run build

@@ -4,6 +4,9 @@ linters:
   enable:
     - gosec
     - noctx
+  settings:
+    errcheck:
+      disable-default-exclusions: true
 
 formatters:
   enable:
