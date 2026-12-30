@@ -29,6 +29,30 @@ mise install
 mise run check
 ```
 
+To run integration tests, start Docker and run `mise run integration`.
+
+## Run locally
+
+Put the IMAP username and password in separate files. The server reads them
+at startup and strips trailing line breaks. If the IMAP server sends a
+`PREAUTH` greeting, it chooses the mailbox identity and the client skips login.
+
+```sh
+IMAP_ADDR=mail.example.org:993 \
+IMAP_USERNAME_FILE=/run/secrets/imap_username \
+IMAP_PASSWORD_FILE=/run/secrets/imap_password \
+go run ./cmd/imap-mcp
+```
+
+Connect your MCP client to `http://127.0.0.1:8080/mcp` using Streamable HTTP.
+
+- `MCP_ADDR` overrides the listen address. Keep the endpoint private because
+  it has no client authentication.
+- `IMAP_TIMEOUT` limits each IMAP operation, including connection setup and
+  login. It defaults to `15s`.
+- IMAP uses implicit TLS and verifies the server against the system trust
+  store. Set `IMAP_CA_FILE` to use a PEM certificate bundle instead.
+
 ## License
 
 [MIT](LICENSE)

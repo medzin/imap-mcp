@@ -3,10 +3,20 @@ go = "1.27.5"
 golangci-lint = "2.16.0"
 cocogitto = "7.0.0"
 
+[tasks.lint]
+run = "golangci-lint run ./..."
+
+[tasks.build]
+run = "go build -o /dev/null ./cmd/imap-mcp"
+
 [tasks.check]
 description = "Check formatting, lint, test, and build"
 run = [
-  "golangci-lint run ./...",
-  "go test ./...",
-  "go build -o /dev/null ./cmd/imap-mcp",
+  { task = "lint" },
+  "go test -short ./...",
+  { task = "build" },
 ]
+
+[tasks.integration]
+description = "Run integration tests across all packages"
+run = "go test -count=1 -v -run '^TestIntegration' ./..."
