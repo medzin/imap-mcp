@@ -1,0 +1,12 @@
+[tools]
+go = "1.27.5"
+golangci-lint = "2.16.0"
+cocogitto = "7.0.0"
+
+[tasks.check]
+description = "Check formatting, lint, test, and build"
+run = [
+  "golangci-lint run ./...",
+  "go test ./...",
+  "go build -o /dev/null ./cmd/imap-mcp",
+]

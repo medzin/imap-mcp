@@ -19,6 +19,16 @@ server for connecting one IMAP account to an AI agent in a home lab.
   logs to distinguish server failures from mailbox connection problems
   without exposing credentials or email content.
 
+## Development
+
+Install [mise](https://mise.jdx.dev/), then run these commands from the repository root.
+
+```sh
+mise trust
+mise install
+mise run check
+```
+
 ## License
 
 [MIT](LICENSE)
