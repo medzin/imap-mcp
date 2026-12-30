@@ -1,0 +1,10 @@
+version: "2"
+
+linters:
+  enable:
+    - gosec
+    - noctx
+
+formatters:
+  enable:
+    - gofmt
