@@ -21,6 +21,10 @@ var toolMessages = map[error]string{
 	imap.ErrUnavailable:      "IMAP service unavailable",
 	imap.ErrLogin:            "IMAP LOGIN failed",
 	imap.ErrListFolders:      "IMAP folder listing failed",
+
+	imap.ErrInvalidFolder:     "Invalid IMAP folder name",
+	imap.ErrFolderUnavailable: "IMAP folder does not exist or is not selectable",
+	imap.ErrFolderStatus:      "IMAP folder status retrieval failed",
 }
 
 func (t tools) toolError(ctx context.Context, tool string, err error) *sdk.CallToolResult {

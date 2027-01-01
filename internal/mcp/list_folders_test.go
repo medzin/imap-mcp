@@ -8,49 +8,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
-	"net/http/httptest"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/medzin/imap-mcp/internal/errutil"
 	"github.com/medzin/imap-mcp/internal/imap"
 	"github.com/medzin/imap-mcp/internal/imaptest"
-	"github.com/medzin/imap-mcp/internal/mcp"
 )
-
-func connect(t *testing.T, ctx context.Context, cfg imap.Config) *sdk.ClientSession {
-	t.Helper()
-	server := httptest.NewServer(mcp.NewHandler(imap.New(cfg)))
-	t.Cleanup(server.Close)
-	client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "dev"}, nil)
-	session, err := client.Connect(ctx, &sdk.StreamableClientTransport{Endpoint: server.URL + "/mcp"}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = session.Close() })
-	return session
-}
-
-func TestListFoldersReadOnly(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	session := connect(t, ctx, imap.Config{})
-	tools, err := session.ListTools(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.ContainsFunc(tools.Tools, func(tool *sdk.Tool) bool {
-		return tool.Name == "list_folders" && tool.Annotations != nil && tool.Annotations.ReadOnlyHint
-	}) {
-		t.Fatalf("expected a read-only list_folders tool, got %+v", tools.Tools)
-	}
-}
 
 func callListFolders(t *testing.T, cfg imap.Config) *sdk.CallToolResult {
 	t.Helper()
@@ -91,43 +58,7 @@ func listedFolders(t *testing.T, result *sdk.CallToolResult) map[string]map[stri
 
 func startListFolders(t *testing.T) (*tls.Conn, context.CancelFunc, <-chan *sdk.CallToolResult) {
 	t.Helper()
-	cert := httptest.NewTLSServer(nil)
-	cert.Close()
-	roots := x509.NewCertPool()
-	roots.AddCert(cert.Certificate())
-	listener, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer errutil.Ignore(listener.Close)
-	deadline := time.Now().Add(5 * time.Second)
-	if err := listener.SetDeadline(deadline); err != nil {
-		t.Fatal(err)
-	}
-	session := connect(t, t.Context(), imap.Config{
-		Addr: listener.Addr().String(), Roots: roots, Timeout: 10 * time.Second,
-		Username: "tester", Password: "dummy",
-	})
-	ctx, cancel := context.WithDeadline(t.Context(), deadline)
-	t.Cleanup(cancel)
-	result := make(chan *sdk.CallToolResult, 1)
-	go func() {
-		res, err := session.CallTool(ctx, &sdk.CallToolParams{Name: "list_folders"})
-		if err != nil && ctx.Err() == nil {
-			t.Error(err)
-		}
-		result <- res
-	}()
-	raw, err := listener.Accept()
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn := tls.Server(raw, cert.TLS)
-	t.Cleanup(func() { _ = conn.Close() })
-	if err := conn.SetDeadline(deadline); err != nil {
-		t.Fatal(err)
-	}
-	return conn, cancel, result
+	return startTool(t, &sdk.CallToolParams{Name: "list_folders"})
 }
 
 func TestCancelListFolders(t *testing.T) {
@@ -135,12 +66,12 @@ func TestCancelListFolders(t *testing.T) {
 	if _, err := io.WriteString(conn, "* OK Ready\r\n"); err != nil {
 		t.Fatal(err)
 	}
-	line, err := bufio.NewReader(conn).ReadString('\n')
-	if err != nil || !strings.HasSuffix(line, " CAPABILITY\r\n") {
-		t.Fatalf("expected CAPABILITY, got %q (%v)", line, err)
+	reader := bufio.NewReader(conn)
+	if _, command := readCommand(t, reader); command != "CAPABILITY" {
+		t.Fatalf("expected CAPABILITY, got %q", command)
 	}
 	cancel()
-	if _, err := conn.Read(make([]byte, 1)); err != io.EOF {
+	if _, err := reader.ReadByte(); err != io.EOF {
 		t.Fatalf("expected connection close after cancellation, got %v", err)
 	}
 	<-result
@@ -171,10 +102,9 @@ func TestPreauthenticatedListFolders(t *testing.T) {
 			if _, err := fmt.Fprintf(conn, "* PREAUTH [CAPABILITY %s] Ready\r\n", tt.caps); err != nil {
 				t.Fatal(err)
 			}
-			line, err := bufio.NewReader(conn).ReadString('\n')
-			tag, command, _ := strings.Cut(line, " ")
-			if err != nil || !strings.HasPrefix(command, "LIST ") || !strings.Contains(command, "STATUS") {
-				t.Fatalf("expected LIST with STATUS immediately after PREAUTH: %v", err)
+			tag, command := readCommand(t, bufio.NewReader(conn))
+			if !strings.HasPrefix(command, "LIST ") || !strings.Contains(command, "STATUS") {
+				t.Fatalf("expected LIST with STATUS immediately after PREAUTH, got %q", command)
 			}
 			if _, err := fmt.Fprintf(conn, "* LIST () \"/\" %q\r\n* STATUS %q (MESSAGES 2 UNSEEN 1)\r\n%s OK Done\r\n", tt.wire, tt.wire, tag); err != nil {
 				t.Fatal(err)
@@ -193,9 +123,8 @@ func TestListFoldersDisconnect(t *testing.T) {
 	if _, err := io.WriteString(conn, "* PREAUTH [CAPABILITY IMAP4rev1] Ready\r\n"); err != nil {
 		t.Fatal(err)
 	}
-	line, err := bufio.NewReader(conn).ReadString('\n')
-	if err != nil || !strings.Contains(line, " LIST ") {
-		t.Fatalf("expected LIST: %v", err)
+	if _, command := readCommand(t, bufio.NewReader(conn)); !strings.HasPrefix(command, "LIST ") {
+		t.Fatalf("expected LIST, got %q", command)
 	}
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
@@ -219,10 +148,9 @@ func TestLoginFailure(t *testing.T) {
 			if _, err := io.WriteString(conn, "* OK [CAPABILITY IMAP4rev1] Ready\r\n"); err != nil {
 				t.Fatal(err)
 			}
-			line, err := bufio.NewReader(conn).ReadString('\n')
-			tag, command, _ := strings.Cut(line, " ")
-			if err != nil || !strings.HasPrefix(command, "LOGIN ") {
-				t.Fatalf("expected LOGIN, got %q (%v)", line, err)
+			tag, command := readCommand(t, bufio.NewReader(conn))
+			if !strings.HasPrefix(command, "LOGIN ") {
+				t.Fatal("expected LOGIN")
 			}
 			if tt.reply == "" {
 				if err := conn.Close(); err != nil {
@@ -299,14 +227,4 @@ func checkFolders(t *testing.T, server *imaptest.Server, wantCounts bool) {
 			t.Error("expected LIST without standalone STATUS commands")
 		}
 	})
-}
-
-func checkToolError(t *testing.T, result *sdk.CallToolResult, want string) {
-	t.Helper()
-	if result == nil || !result.IsError || result.GetError() != nil || len(result.Content) != 1 {
-		t.Fatalf("expected tool error, got %+v", result)
-	}
-	if msg, ok := result.Content[0].(*sdk.TextContent); !ok || msg.Text != want {
-		t.Fatalf("expected %q, got %+v", want, result.Content[0])
-	}
 }

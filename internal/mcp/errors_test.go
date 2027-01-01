@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -25,6 +26,9 @@ func TestToolErrorRedactsCause(t *testing.T) {
 		{"greeting", imap.ErrGreeting, "IMAP greeting failed"},
 		{"capability", imap.ErrCapability, "IMAP capability discovery failed"},
 		{"list", imap.ErrListFolders, "IMAP folder listing failed"},
+		{"invalid folder", imap.ErrInvalidFolder, "Invalid IMAP folder name"},
+		{"unavailable folder", imap.ErrFolderUnavailable, "IMAP folder does not exist or is not selectable"},
+		{"status", imap.ErrFolderStatus, "IMAP folder status retrieval failed"},
 		{"authentication", imap.ErrAuthentication, "IMAP authentication failed"},
 		{"disabled", imap.ErrLoginDisabled, "IMAP LOGIN disabled"},
 		{"unavailable", imap.ErrUnavailable, "IMAP service unavailable"},
@@ -39,7 +43,8 @@ func TestToolErrorRedactsCause(t *testing.T) {
 			var logs bytes.Buffer
 			handler := tools{logger: slog.New(slog.NewJSONHandler(&logs, nil))}
 			cause := fmt.Errorf("%s: %w", private, tt.err)
-			result := handler.toolError(t.Context(), "list_folders", cause)
+			tool := "test_" + strings.ReplaceAll(tt.name, " ", "_")
+			result := handler.toolError(t.Context(), tool, cause)
 			if !result.IsError || result.GetError() != cause {
 				t.Fatal("expected the original error on the server")
 			}
@@ -55,7 +60,7 @@ func TestToolErrorRedactsCause(t *testing.T) {
 				t.Fatalf("expected one log record: %v", err)
 			}
 			failure := imap.Classify(cause)
-			if record.Tool != "list_folders" || record.Operation != failure.Operation || record.Category != failure.Category || record.Detail != failure.Detail {
+			if record.Tool != tool || record.Operation != failure.Operation || record.Category != failure.Category || record.Detail != failure.Detail {
 				t.Errorf("unexpected log record: %+v", record)
 			}
 			level := "ERROR"

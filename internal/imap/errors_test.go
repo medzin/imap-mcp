@@ -24,6 +24,8 @@ func TestClassify(t *testing.T) {
 		{"greeting", ErrGreeting, Failure{ErrGreeting, "greeting", "greeting", ""}},
 		{"capability", ErrCapability, Failure{ErrCapability, "CAPABILITY", "capability", ""}},
 		{"list", ErrListFolders, Failure{ErrListFolders, "LIST", "list_folders", ""}},
+		{"status", statusError(errors.New("private")), Failure{ErrFolderStatus, "STATUS", "get_folder_status", ""}},
+		{"status disconnect", statusError(io.EOF), Failure{ErrConnection, "STATUS", "connection", "unexpected_eof"}},
 		{"unknown authority", ErrTLSCertificate.wrap(x509.UnknownAuthorityError{}),
 			Failure{ErrTLSCertificate, "tls", "tls_certificate", "unknown_authority"}},
 		{"wrong host", ErrTLSCertificate.wrap(hostErr),
