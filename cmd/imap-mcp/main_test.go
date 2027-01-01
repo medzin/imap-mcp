@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"strings"
 	"syscall"
 	"testing"
@@ -43,7 +44,11 @@ func TestGracefulShutdown(t *testing.T) {
 	go func() { done <- serve(run, listener, cfg) }()
 
 	client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "dev"}, nil)
-	session, err := client.Connect(ctx, &sdk.StreamableClientTransport{Endpoint: "http://" + ln.Addr().String() + "/mcp"}, nil)
+	session, err := client.Connect(ctx, &sdk.StreamableClientTransport{
+		Endpoint: "http://" + ln.Addr().String() + "/mcp",
+		// A spare connection with no request can keep Shutdown waiting until the test deadline.
+		HTTPClient: &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1}},
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
