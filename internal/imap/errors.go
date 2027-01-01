@@ -23,9 +23,10 @@ var (
 	ErrTLSCertificate = &Kind{"tls", "tls_certificate", "certificate verification failed"}
 	ErrGreeting       = &Kind{"greeting", "greeting", "greeting failed"}
 	ErrCapability     = &Kind{"CAPABILITY", "capability", "capability discovery failed"}
+	ErrEnable         = &Kind{"ENABLE", "capability", "capability negotiation failed"}
 	ErrLoginDisabled  = &Kind{"LOGIN", "login_disabled", "LOGIN disabled"}
 	ErrAuthentication = &Kind{"LOGIN", "authentication", "authentication failed"}
-	ErrUnavailable    = &Kind{"LOGIN", "unavailable", "service unavailable"}
+	ErrUnavailable    = &Kind{"unknown", "unavailable", "service unavailable"}
 	ErrLogin          = &Kind{"LOGIN", "login", "LOGIN failed"}
 	ErrListFolders    = &Kind{"LIST", "list_folders", "LIST failed"}
 
@@ -40,6 +41,10 @@ func (k *Kind) wrap(cause error) error {
 		errors.Is(cause, io.EOF) || errors.Is(cause, io.ErrUnexpectedEOF)
 	if disconnected && k != ErrConnection {
 		return fmt.Errorf("%w: %w: %w", k, ErrConnection, cause)
+	}
+	if resp, ok := errors.AsType[*imap.Error](cause); ok && resp.Type == imap.StatusResponseTypeNo &&
+		strings.EqualFold(string(resp.Code), string(imap.ResponseCodeUnavailable)) {
+		return fmt.Errorf("%w: %w: %w", k, ErrUnavailable, cause)
 	}
 	return fmt.Errorf("%w: %w", k, cause)
 }
@@ -57,8 +62,6 @@ func loginError(err error) error {
 	resp, ok := errors.AsType[*imap.Error](err)
 	if ok && resp.Type == imap.StatusResponseTypeNo {
 		switch imap.ResponseCode(strings.ToUpper(string(resp.Code))) {
-		case imap.ResponseCodeUnavailable:
-			kind = ErrUnavailable
 		case "", imap.ResponseCodeAuthenticationFailed, imap.ResponseCodeAuthorizationFailed, imap.ResponseCodeExpired:
 			kind = ErrAuthentication
 		}
@@ -90,6 +93,8 @@ func Classify(err error) Failure {
 	operation := kind.operation
 	if errors.Is(err, ErrConnection) {
 		kind = ErrConnection
+	} else if errors.Is(err, ErrUnavailable) {
+		kind = ErrUnavailable
 	}
 	return Failure{kind, operation, kind.category, detail}
 }

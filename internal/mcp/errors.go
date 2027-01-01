@@ -16,6 +16,7 @@ var toolMessages = map[error]string{
 	imap.ErrTLSCertificate:   "IMAP TLS certificate verification failed",
 	imap.ErrGreeting:         "IMAP greeting failed",
 	imap.ErrCapability:       "IMAP capability discovery failed",
+	imap.ErrEnable:           "IMAP capability negotiation failed",
 	imap.ErrLoginDisabled:    "IMAP LOGIN disabled",
 	imap.ErrAuthentication:   "IMAP authentication failed",
 	imap.ErrUnavailable:      "IMAP service unavailable",

@@ -25,6 +25,7 @@ func TestToolErrorRedactsCause(t *testing.T) {
 	}{
 		{"greeting", imap.ErrGreeting, "IMAP greeting failed"},
 		{"capability", imap.ErrCapability, "IMAP capability discovery failed"},
+		{"enable", imap.ErrEnable, "IMAP capability negotiation failed"},
 		{"list", imap.ErrListFolders, "IMAP folder listing failed"},
 		{"invalid folder", imap.ErrInvalidFolder, "Invalid IMAP folder name"},
 		{"unavailable folder", imap.ErrFolderUnavailable, "IMAP folder does not exist or is not selectable"},

@@ -62,19 +62,34 @@ func (c *Client) withConn(ctx context.Context, run func(*imapclient.Client, imap
 	if caps == nil {
 		return ErrCapability
 	}
-	if client.State() == imap.ConnStateAuthenticated {
-		return run(client, caps)
+	if client.State() != imap.ConnStateAuthenticated {
+		if caps.Has(imap.CapLoginDisabled) {
+			return ErrLoginDisabled
+		}
+		if err := client.Login(c.cfg.Username, c.cfg.Password).Wait(); err != nil {
+			return loginError(err)
+		}
+		// LOGIN can finish before cache invalidation. Wait for a refresh, then read
+		// the shared cache because go-imap's concurrent refresh can receive both replies.
+		if _, err := client.Capability().Wait(); err != nil {
+			return ErrCapability.wrap(err)
+		}
+		caps = client.Caps()
+		if caps == nil {
+			return ErrCapability
+		}
 	}
-	if caps.Has(imap.CapLoginDisabled) {
-		return ErrLoginDisabled
-	}
-	if err := client.Login(c.cfg.Username, c.cfg.Password).Wait(); err != nil {
-		return loginError(err)
-	}
-	// Login can complete before go-imap invalidates the pre-login capability cache.
-	caps, err = client.Capability().Wait()
-	if err != nil {
-		return ErrCapability.wrap(err)
+	if caps.Has(imap.CapUTF8Only) {
+		if !caps.Has(imap.CapEnable) {
+			return ErrEnable
+		}
+		enabled, err := client.Enable(imap.CapUTF8Accept).Wait()
+		if err != nil {
+			return ErrEnable.wrap(err)
+		}
+		if !enabled.Caps.Has(imap.CapUTF8Accept) {
+			return ErrEnable
+		}
 	}
 	return run(client, caps)
 }
