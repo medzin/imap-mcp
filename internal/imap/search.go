@@ -75,7 +75,7 @@ func (c *Client) SearchMessages(ctx context.Context, opts SearchOptions) (Search
 		return SearchResult{}, err
 	}
 
-	result := SearchResult{Messages: []Message{}}
+	var result SearchResult
 	err = c.withConn(ctx, func(client *imapclient.Client, _ imap.CapSet) error {
 		selected, err := client.Select(folder, &imap.SelectOptions{ReadOnly: true}).Wait()
 		if err != nil {
@@ -87,7 +87,6 @@ func (c *Client) SearchMessages(ctx context.Context, opts SearchOptions) (Search
 		if opts.Cursor != nil && opts.Cursor.UIDValidity != selected.UIDValidity {
 			return ErrFolderChanged
 		}
-		result.UIDValidity = selected.UIDValidity
 		data, err := client.UIDSearch(criteria, nil).Wait()
 		if err != nil {
 			return ErrSearch.wrap(err)
@@ -97,32 +96,43 @@ func (c *Client) SearchMessages(ctx context.Context, opts SearchOptions) (Search
 			return ErrSearch
 		}
 		page, next := searchPage(uids, limit)
+		messages, err := fetchMessages(client, page)
+		if err != nil {
+			return err
+		}
+		result = SearchResult{UIDValidity: selected.UIDValidity, Messages: messages}
 		if next != 0 {
 			result.NextCursor = &SearchCursor{MaxUID: next, UIDValidity: selected.UIDValidity}
 		}
-		if len(page) == 0 {
-			return nil
-		}
-		cmd := client.Fetch(page, &imap.FetchOptions{Envelope: true, Flags: true, RFC822Size: true})
-		var metadataErr error
-		for data := cmd.Next(); data != nil; data = cmd.Next() {
-			m, ok := readMessage(data)
-			if !ok {
-				metadataErr = ErrFetch
-				break
-			}
-			result.Messages = append(result.Messages, m)
-		}
-		if err := cmd.Close(); err != nil {
-			return ErrFetch.wrap(err)
-		}
-		return metadataErr
+		return nil
 	})
 	if err != nil {
 		return SearchResult{}, err
 	}
 	slices.SortFunc(result.Messages, func(a, b Message) int { return cmp.Compare(b.UID, a.UID) })
 	return result, nil
+}
+
+func fetchMessages(client *imapclient.Client, page imap.UIDSet) ([]Message, error) {
+	messages := []Message{}
+	if len(page) == 0 {
+		return messages, nil
+	}
+	cmd := client.Fetch(page, &imap.FetchOptions{Envelope: true, Flags: true, RFC822Size: true})
+	var metadataErr error
+	for data := cmd.Next(); data != nil; data = cmd.Next() {
+		m, ok := readMessage(data)
+		if !ok {
+			messages = nil
+			metadataErr = ErrFetch
+			break
+		}
+		messages = append(messages, m)
+	}
+	if err := cmd.Close(); err != nil {
+		return nil, ErrFetch.wrap(err)
+	}
+	return messages, metadataErr
 }
 
 // Collect loses the distinction between omitted fields and FLAGS () or RFC822.SIZE 0.

@@ -8,12 +8,69 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/medzin/imap-mcp/internal/imaptest"
 )
+
+func TestSearchMessagesRetryAfterPartialFetch(t *testing.T) {
+	cfg, accept := imaptest.NewScriptedServer(t)
+	session := connect(t, t.Context(), cfg)
+	warmup := callToolAsync(t, t.Context(), session, &sdk.CallToolParams{Name: "list_folders"})
+	conn := accept()
+	reader := bufio.NewReader(conn)
+	write := func(line string) {
+		t.Helper()
+		if _, err := io.WriteString(conn, line+"\r\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reply := func(want, data string) {
+		t.Helper()
+		tag, command := imaptest.ReadCommand(t, reader)
+		if !strings.HasPrefix(command, want+" ") {
+			t.Fatalf("expected %s, got %q", want, command)
+		}
+		write(data + "\r\n" + tag + " OK Done")
+	}
+	const greeting = "* PREAUTH [CAPABILITY IMAP4rev1] Ready"
+	const metadata = `FLAGS () RFC822.SIZE 12 ENVELOPE (NIL "Test" NIL NIL NIL NIL NIL NIL NIL NIL)`
+	write(greeting)
+	reply("LIST", "* LIST () \"/\" INBOX")
+	listedFolders(t, <-warmup)
+
+	result := callToolAsync(t, t.Context(), session, &sdk.CallToolParams{
+		Name: "search_messages", Arguments: map[string]int{"limit": 1},
+	})
+	reply("EXAMINE", "* 2 EXISTS\r\n* OK [UIDVALIDITY 321] Valid")
+	reply("UID SEARCH", "* SEARCH 31 32")
+	if _, command := imaptest.ReadCommand(t, reader); !strings.HasPrefix(command, "UID FETCH 32 ") {
+		t.Fatalf("expected UID FETCH 32, got %q", command)
+	}
+	write("* 2 FETCH (UID 32 " + metadata + ")")
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	conn = accept()
+	reader.Reset(conn)
+	write(greeting)
+	reply("EXAMINE", "* 1 EXISTS\r\n* OK [UIDVALIDITY 321] Valid")
+	reply("UID SEARCH", "* SEARCH 33")
+	reply("UID FETCH 33", "* 1 FETCH (UID 33 "+metadata+")")
+	got := <-result
+	if got == nil || got.IsError {
+		t.Fatalf("retry failed: %+v", got)
+	}
+	page := got.StructuredContent.(map[string]any)
+	messages := page["messages"].([]any)
+	if _, more := page["next_cursor"]; more || len(messages) != 1 || messages[0].(map[string]any)["uid"] != json.Number("33") {
+		t.Fatalf("expected only the retried page without a cursor, got %v", page)
+	}
+}
 
 func TestSearchMessagesFetchMetadata(t *testing.T) {
 	const envelope = `ENVELOPE (NIL "Test" NIL NIL NIL NIL NIL NIL NIL NIL)`
@@ -35,7 +92,7 @@ func TestSearchMessagesFetchMetadata(t *testing.T) {
 			}
 			reply := func(data, status string) {
 				t.Helper()
-				tag, _ := readCommand(t, reader)
+				tag, _ := imaptest.ReadCommand(t, reader)
 				if _, err := fmt.Fprintf(conn, "%s\r\n%s %s\r\n", data, tag, status); err != nil {
 					t.Fatal(err)
 				}

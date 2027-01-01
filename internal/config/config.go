@@ -50,13 +50,23 @@ func Load() (Config, error) {
 	if err != nil || host == "" || port == "" || strings.ContainsAny(cfg.IMAP.Addr, "/@") {
 		return Config{}, &valueError{"IMAP_ADDR must be host:port", err}
 	}
-	if value := os.Getenv("IMAP_TIMEOUT"); value != "" {
-		cfg.IMAP.Timeout, err = time.ParseDuration(value)
-		if err != nil {
-			return Config{}, &valueError{"IMAP_TIMEOUT must be a duration with a valid unit, e.g. 15s", err}
+	for _, timeout := range []struct {
+		key  string
+		dest *time.Duration
+	}{
+		{"IMAP_TIMEOUT", &cfg.IMAP.Timeout},
+		{"IMAP_IDLE_TIMEOUT", &cfg.IMAP.IdleTimeout},
+	} {
+		value := os.Getenv(timeout.key)
+		if value == "" {
+			continue
 		}
-		if cfg.IMAP.Timeout <= 0 {
-			return Config{}, errors.New("IMAP_TIMEOUT must be a positive duration")
+		*timeout.dest, err = time.ParseDuration(value)
+		if err != nil {
+			return Config{}, &valueError{timeout.key + " must be a duration with a valid unit, e.g. 15s", err}
+		}
+		if *timeout.dest <= 0 {
+			return Config{}, errors.New(timeout.key + " must be a positive duration")
 		}
 	}
 	if os.Getenv("IMAP_CA_FILE") != "" {
