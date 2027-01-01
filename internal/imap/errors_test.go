@@ -8,17 +8,22 @@ import (
 	"io"
 	"net"
 	"testing"
+
+	"github.com/emersion/go-imap/v2"
 )
 
 func TestClassify(t *testing.T) {
 	hostErr := x509.HostnameError{Certificate: &x509.Certificate{}, Host: "private"}
+	unavailable := &imap.Error{Type: imap.StatusResponseTypeNo, Code: "unavailable"}
 	for _, tt := range []struct {
 		name string
 		err  error
 		want Failure
 	}{
 		{"authentication", ErrAuthentication, Failure{ErrAuthentication, "LOGIN", "authentication", ""}},
-		{"unavailable", ErrUnavailable, Failure{ErrUnavailable, "LOGIN", "unavailable", ""}},
+		{"login unavailable", loginError(unavailable), Failure{ErrUnavailable, "LOGIN", "unavailable", ""}},
+		{"list unavailable", ErrListFolders.wrap(unavailable), Failure{ErrUnavailable, "LIST", "unavailable", ""}},
+		{"status unavailable", statusError(unavailable), Failure{ErrUnavailable, "STATUS", "unavailable", ""}},
 		{"disabled", ErrLoginDisabled, Failure{ErrLoginDisabled, "LOGIN", "login_disabled", ""}},
 		{"protocol", ErrLogin, Failure{ErrLogin, "LOGIN", "login", ""}},
 		{"greeting", ErrGreeting, Failure{ErrGreeting, "greeting", "greeting", ""}},

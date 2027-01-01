@@ -118,6 +118,80 @@ func TestPreauthenticatedListFolders(t *testing.T) {
 	}
 }
 
+func TestListFoldersOverlappingCapabilities(t *testing.T) {
+	conn, _, result := startListFolders(t)
+	reader := bufio.NewReader(conn)
+	if _, err := io.WriteString(conn, "* OK [CAPABILITY IMAP4rev1] Ready\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	tag, command := readCommand(t, reader)
+	if !strings.HasPrefix(command, "LOGIN ") {
+		t.Fatal("expected LOGIN")
+	}
+	if _, err := fmt.Fprintf(conn, "%s OK Logged in\r\n", tag); err != nil {
+		t.Fatal(err)
+	}
+	// go-imap refreshes capabilities alongside our explicit request when LOGIN omits them.
+	// If an upgrade removes that overlap, the second read will time out. Retire this test then.
+	first, cmd1 := readCommand(t, reader)
+	second, cmd2 := readCommand(t, reader)
+	if cmd1 != "CAPABILITY" || cmd2 != "CAPABILITY" {
+		t.Fatal("expected overlapping CAPABILITY commands")
+	}
+	const caps = "* CAPABILITY IMAP4rev1 LIST-EXTENDED LIST-STATUS\r\n"
+	if _, err := fmt.Fprintf(conn, caps+caps+"%s OK Done\r\n%s OK Done\r\n", first, second); err != nil {
+		t.Fatal(err)
+	}
+	tag, command = readCommand(t, reader)
+	if !strings.HasPrefix(command, "LIST ") || !strings.Contains(command, "STATUS") {
+		t.Fatalf("expected LIST with STATUS, got %q", command)
+	}
+	if _, err := fmt.Fprintf(conn, "* LIST () \"/\" INBOX\r\n* STATUS INBOX (MESSAGES 2 UNSEEN 1)\r\n%s OK Done\r\n", tag); err != nil {
+		t.Fatal(err)
+	}
+	if folder := listedFolders(t, <-result)["INBOX"]; folder["total"] != json.Number("2") || folder["unread"] != json.Number("1") {
+		t.Errorf("missing bulk counts: %v", folder)
+	}
+}
+
+func TestListFoldersUTF8Only(t *testing.T) {
+	for _, tt := range []struct{ name, enabled, reply, wantErr string }{
+		{"enabled", "* ENABLED UTF8=ACCEPT\r\n", "OK Done", ""},
+		{"not confirmed", "* ENABLED\r\n", "OK Done", "IMAP capability negotiation failed"},
+		{"rejected", "", "NO [UNAVAILABLE] Backend down", "IMAP service unavailable"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			conn, _, result := startListFolders(t)
+			reader := bufio.NewReader(conn)
+			if _, err := io.WriteString(conn, "* PREAUTH [CAPABILITY IMAP4rev1 ENABLE UTF8=ONLY] Ready\r\n"); err != nil {
+				t.Fatal(err)
+			}
+			tag, command := readCommand(t, reader)
+			if command != "ENABLE UTF8=ACCEPT" {
+				t.Fatalf("expected ENABLE UTF8=ACCEPT, got %q", command)
+			}
+			if _, err := fmt.Fprintf(conn, "%s%s %s\r\n", tt.enabled, tag, tt.reply); err != nil {
+				t.Fatal(err)
+			}
+			if tt.wantErr != "" {
+				checkToolError(t, <-result, tt.wantErr)
+				return
+			}
+			tag, command = readCommand(t, reader)
+			if !strings.HasPrefix(command, "LIST ") {
+				t.Fatalf("expected LIST, got %q", command)
+			}
+			const folder = "Łódź & R&D"
+			if _, err := fmt.Fprintf(conn, "* LIST () \"/\" %q\r\n%s OK Done\r\n", folder, tag); err != nil {
+				t.Fatal(err)
+			}
+			if listedFolders(t, <-result)[folder] == nil {
+				t.Errorf("missing %q", folder)
+			}
+		})
+	}
+}
+
 func TestListFoldersDisconnect(t *testing.T) {
 	conn, _, result := startListFolders(t)
 	if _, err := io.WriteString(conn, "* PREAUTH [CAPABILITY IMAP4rev1] Ready\r\n"); err != nil {
