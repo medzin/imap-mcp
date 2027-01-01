@@ -15,6 +15,7 @@ import (
 func TestClassify(t *testing.T) {
 	hostErr := x509.HostnameError{Certificate: &x509.Certificate{}, Host: "private"}
 	unavailable := &imap.Error{Type: imap.StatusResponseTypeNo, Code: "unavailable"}
+	missing := &imap.Error{Type: imap.StatusResponseTypeNo, Code: "nonexistent"}
 	for _, tt := range []struct {
 		name string
 		err  error
@@ -23,14 +24,16 @@ func TestClassify(t *testing.T) {
 		{"authentication", ErrAuthentication, Failure{ErrAuthentication, "LOGIN", "authentication", ""}},
 		{"login unavailable", loginError(unavailable), Failure{ErrUnavailable, "LOGIN", "unavailable", ""}},
 		{"list unavailable", ErrListFolders.wrap(unavailable), Failure{ErrUnavailable, "LIST", "unavailable", ""}},
-		{"status unavailable", statusError(unavailable), Failure{ErrUnavailable, "STATUS", "unavailable", ""}},
+		{"status unavailable", ErrFolderStatus.wrap(unavailable), Failure{ErrUnavailable, "STATUS", "unavailable", ""}},
+		{"status missing", ErrFolderStatus.wrap(missing), Failure{ErrFolderUnavailable, "STATUS", "folder_unavailable", ""}},
+		{"examine missing", ErrExamine.wrap(missing), Failure{ErrFolderUnavailable, "EXAMINE", "folder_unavailable", ""}},
 		{"disabled", ErrLoginDisabled, Failure{ErrLoginDisabled, "LOGIN", "login_disabled", ""}},
 		{"protocol", ErrLogin, Failure{ErrLogin, "LOGIN", "login", ""}},
 		{"greeting", ErrGreeting, Failure{ErrGreeting, "greeting", "greeting", ""}},
 		{"capability", ErrCapability, Failure{ErrCapability, "CAPABILITY", "capability", ""}},
 		{"list", ErrListFolders, Failure{ErrListFolders, "LIST", "list_folders", ""}},
-		{"status", statusError(errors.New("private")), Failure{ErrFolderStatus, "STATUS", "get_folder_status", ""}},
-		{"status disconnect", statusError(io.EOF), Failure{ErrConnection, "STATUS", "connection", "unexpected_eof"}},
+		{"status", ErrFolderStatus.wrap(errors.New("private")), Failure{ErrFolderStatus, "STATUS", "get_folder_status", ""}},
+		{"status disconnect", ErrFolderStatus.wrap(io.EOF), Failure{ErrConnection, "STATUS", "connection", "unexpected_eof"}},
 		{"unknown authority", ErrTLSCertificate.wrap(x509.UnknownAuthorityError{}),
 			Failure{ErrTLSCertificate, "tls", "tls_certificate", "unknown_authority"}},
 		{"wrong host", ErrTLSCertificate.wrap(hostErr),

@@ -265,7 +265,7 @@ func checkFolders(t *testing.T, server *imaptest.Server, wantCounts bool) {
 	server.CreateFolder(t, "Poczta/Łódź & R&D")
 	// Exercise a message larger than the Linux limit for a single command argument.
 	server.AddMessage(t, "INBOX", imaptest.Message{Raw: "Subject: Unread\n\n" + strings.Repeat("Hello\n", 32768)})
-	server.AddMessage(t, "INBOX", imaptest.Message{Raw: "Subject: Read\n\nHello\n", Seen: true})
+	server.AddMessage(t, "INBOX", imaptest.Message{Raw: "Subject: Read\n\nHello\n", Flags: `\Seen`})
 
 	t.Run("discovery", func(t *testing.T) {
 		got := listedFolders(t, callListFolders(t, server.Config()))

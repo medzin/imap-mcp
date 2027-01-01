@@ -22,8 +22,12 @@ type FolderStatus struct {
 	Unread uint32 `json:"unread"`
 }
 
+func validFolder(folder string) bool {
+	return folder != "" && !strings.ContainsAny(folder, "\x00\r\n")
+}
+
 func (c *Client) GetFolderStatus(ctx context.Context, folder string) (FolderStatus, error) {
-	if folder == "" || strings.ContainsAny(folder, "\x00\r\n") {
+	if !validFolder(folder) {
 		return FolderStatus{}, ErrInvalidFolder
 	}
 	// go-imap decodes INBOX in uppercase and matches STATUS replies by exact name.
@@ -34,7 +38,7 @@ func (c *Client) GetFolderStatus(ctx context.Context, folder string) (FolderStat
 	err := c.withConn(ctx, func(client *imapclient.Client, _ imap.CapSet) error {
 		data, err := client.Status(folder, &imap.StatusOptions{NumMessages: true, NumUnseen: true}).Wait()
 		if err != nil {
-			return statusError(err)
+			return ErrFolderStatus.wrap(err)
 		}
 		if data.NumMessages == nil || data.NumUnseen == nil {
 			return ErrFolderStatus

@@ -43,7 +43,7 @@ func TestIntegrationGetFolderStatus(t *testing.T) {
 	const child = "Poczta/Łódź & R&D"
 	server.CreateFolder(t, child)
 	server.AddMessage(t, "INBOX", imaptest.Message{Raw: "Subject: Unread\n\nHello\n"})
-	server.AddMessage(t, "INBOX", imaptest.Message{Raw: "Subject: Read\n\nHello\n", Seen: true})
+	server.AddMessage(t, "INBOX", imaptest.Message{Raw: "Subject: Read\n\nHello\n", Flags: `\Seen`})
 
 	session := connect(t, t.Context(), server.Config())
 	const unavailable = "IMAP folder does not exist or is not selectable"

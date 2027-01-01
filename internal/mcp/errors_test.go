@@ -30,6 +30,10 @@ func TestToolErrorRedactsCause(t *testing.T) {
 		{"invalid folder", imap.ErrInvalidFolder, "Invalid IMAP folder name"},
 		{"unavailable folder", imap.ErrFolderUnavailable, "IMAP folder does not exist or is not selectable"},
 		{"status", imap.ErrFolderStatus, "IMAP folder status retrieval failed"},
+		{"examine", imap.ErrExamine, "IMAP folder selection failed"},
+		{"search", imap.ErrSearch, "IMAP message search failed"},
+		{"fetch", imap.ErrFetch, "IMAP message metadata retrieval failed"},
+		{"dates", imap.ErrInvalidDates, "Use YYYY-MM-DD dates with sent_since earlier than sent_before"},
 		{"authentication", imap.ErrAuthentication, "IMAP authentication failed"},
 		{"disabled", imap.ErrLoginDisabled, "IMAP LOGIN disabled"},
 		{"unavailable", imap.ErrUnavailable, "IMAP service unavailable"},
@@ -46,7 +50,7 @@ func TestToolErrorRedactsCause(t *testing.T) {
 			cause := fmt.Errorf("%s: %w", private, tt.err)
 			tool := "test_" + strings.ReplaceAll(tt.name, " ", "_")
 			result := handler.toolError(t.Context(), tool, cause)
-			if !result.IsError || result.GetError() != cause {
+			if !result.IsError || !errors.Is(result.GetError(), cause) {
 				t.Fatal("expected the original error on the server")
 			}
 			wire, err := json.Marshal(result)
@@ -78,5 +82,20 @@ func TestToolErrorRedactsCause(t *testing.T) {
 				t.Fatalf("expected %q, got %+v", tt.want, result.Content)
 			}
 		})
+	}
+}
+
+func TestHandledToolErrorKeepsItsContent(t *testing.T) {
+	var logs bytes.Buffer
+	handler := tools{logger: slog.New(slog.NewJSONHandler(&logs, nil))}
+	req := &sdk.CallToolRequest{Params: &sdk.CallToolParamsRaw{Name: "search_messages"}}
+	result := handler.toolError(t.Context(), req.Params.Name, imap.ErrFetch)
+	result.Content = append(result.Content, &sdk.TextContent{Text: "Try again"})
+	next := handler.redactArgumentErrors(func(context.Context, string, sdk.Request) (sdk.Result, error) {
+		return result, nil
+	})
+	got, err := next(t.Context(), "tools/call", req)
+	if err != nil || got != result || len(result.Content) != 2 || bytes.Count(logs.Bytes(), []byte("\n")) != 1 {
+		t.Fatalf("expected the original response and one log, got %v, %v, %s", got, err, logs.String())
 	}
 }

@@ -111,9 +111,14 @@ func (s *Server) CreateFolder(t testing.TB, name string) {
 	s.exec(t, "create mailbox", "doveadm", "mailbox", "create", "-u", s.cfg.Username, name)
 }
 
+func (s *Server) RenameFolder(t testing.TB, from, to string) {
+	t.Helper()
+	s.exec(t, "rename mailbox", "doveadm", "mailbox", "rename", "-u", s.cfg.Username, from, to)
+}
+
 type Message struct {
-	Raw  string
-	Seen bool
+	Raw   string
+	Flags string
 }
 
 func (s *Server) AddMessage(t testing.TB, folder string, msg Message) {
@@ -128,8 +133,8 @@ func (s *Server) AddMessage(t testing.TB, folder string, msg Message) {
 	}
 	s.exec(t, "doveadm save", "sh", "-ec", `doveadm save -u "$1" -m "$2" -g "$3" < "$4"`,
 		"sh", s.cfg.Username, folder, guid, path)
-	if msg.Seen {
-		s.exec(t, "mark message seen", "doveadm", "flags", "add", "-u", s.cfg.Username, `\Seen`, "guid", guid)
+	if msg.Flags != "" {
+		s.exec(t, "add message flags", "doveadm", "flags", "add", "-u", s.cfg.Username, msg.Flags, "guid", guid)
 	}
 }
 
@@ -154,6 +159,7 @@ func (s *Server) Commands(t testing.TB) map[string]CommandStats {
 		if err != nil {
 			t.Fatal(err)
 		}
+		command = strings.Replace(command, "UID_", "UID ", 1)
 		name, status, _ := strings.Cut(command, "_")
 		entry := stats[name]
 		switch status {

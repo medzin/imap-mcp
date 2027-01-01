@@ -6,10 +6,12 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"mime"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
+	"github.com/emersion/go-message/charset"
 
 	"github.com/medzin/imap-mcp/internal/errutil"
 )
@@ -53,7 +55,9 @@ func (c *Client) withConn(ctx context.Context, run func(*imapclient.Client, imap
 	// go-imap manages its own deadlines, so close the socket to interrupt a blocked command.
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
-	client := imapclient.New(conn, nil)
+	client := imapclient.New(conn, &imapclient.Options{
+		WordDecoder: &mime.WordDecoder{CharsetReader: charset.Reader},
+	})
 	defer errutil.Ignore(client.Close)
 	if err := client.WaitGreeting(); err != nil {
 		return ErrGreeting.wrap(err)
