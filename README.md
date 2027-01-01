@@ -48,8 +48,11 @@ Connect your MCP client to `http://127.0.0.1:8080/mcp` using Streamable HTTP.
 
 - `MCP_ADDR` overrides the listen address. Keep the endpoint private because
   it has no client authentication.
-- `IMAP_TIMEOUT` limits each IMAP operation, including connection setup and
-  login. It defaults to `15s`.
+- `IMAP_TIMEOUT` limits each IMAP operation, including waiting for a connection,
+  setup and login. It defaults to `15s`.
+- The server opens up to four IMAP connections on demand and keeps up to two
+  idle. `IMAP_IDLE_TIMEOUT` sets how long an idle connection stays open
+  (default `5m`).
 - IMAP uses implicit TLS and verifies the server against the system trust
   store. Set `IMAP_CA_FILE` to use a PEM certificate bundle instead.
 

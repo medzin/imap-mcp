@@ -26,7 +26,7 @@ func TestGetFolderStatusIncompleteReply(t *testing.T) {
 			if _, err := io.WriteString(conn, "* PREAUTH [CAPABILITY IMAP4rev1] Ready\r\n"); err != nil {
 				t.Fatal(err)
 			}
-			tag, command := readCommand(t, bufio.NewReader(conn))
+			tag, command := imaptest.ReadCommand(t, bufio.NewReader(conn))
 			if !strings.HasPrefix(command, "STATUS INBOX ") {
 				t.Fatalf("expected STATUS INBOX, got %q", command)
 			}

@@ -17,24 +17,35 @@ import (
 )
 
 type Config struct {
-	Addr     string
-	Username string
-	Password string
-	Timeout  time.Duration
-	Roots    *x509.CertPool
+	Addr        string
+	Username    string
+	Password    string
+	Timeout     time.Duration
+	IdleTimeout time.Duration
+	Roots       *x509.CertPool
 }
 
 type Client struct {
-	cfg Config
+	cfg  Config
+	pool *connPool
 }
 
 func New(cfg Config) *Client {
-	return &Client{cfg: cfg}
+	return &Client{cfg: cfg, pool: newConnPool(cfg.IdleTimeout)}
 }
 
+// Close cancels pending operations and waits for all connections to close.
+func (c *Client) Close() {
+	c.pool.Close()
+}
+
+// A read-only operation may run twice if a reused connection drops.
 func (c *Client) withConn(ctx context.Context, run func(*imapclient.Client, imap.CapSet) error) (err error) {
-	ctx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
-	defer cancel()
+	ctx, release, err := c.pool.acquire(ctx, c.cfg.Timeout)
+	if err != nil {
+		return err
+	}
+	defer release()
 	defer func() {
 		if err == nil {
 			err = ctx.Err()
@@ -43,22 +54,62 @@ func (c *Client) withConn(ctx context.Context, run func(*imapclient.Client, imap
 		}
 	}()
 
+	if client := c.pool.takeIdle(); client != nil {
+		err := c.use(ctx, client, run)
+		if !errors.Is(err, ErrConnection) || ctx.Err() != nil {
+			return err
+		}
+	}
+	return c.use(ctx, nil, run)
+}
+
+func (c *Client) use(ctx context.Context, client *imapclient.Client, run func(*imapclient.Client, imap.CapSet) error) error {
+	fresh := client == nil
+	if fresh {
+		var err error
+		client, err = c.dial(ctx)
+		if err != nil {
+			return err
+		}
+	}
+
+	// go-imap manages its own deadlines. Detach cancellation before handing the connection to another request.
+	closeConn := func() { errutil.Ignore(client.Close) }
+	stop := context.AfterFunc(ctx, closeConn)
+	reuse := false
+	defer func() {
+		if stop() && reuse && ctx.Err() == nil {
+			c.pool.putIdle(client)
+		} else {
+			closeConn()
+		}
+	}()
+	if fresh {
+		if err := c.authenticate(client); err != nil {
+			return err
+		}
+	}
+	err := run(client, client.Caps())
+	reuse = err == nil
+	return err
+}
+
+func (c *Client) dial(ctx context.Context) (*imapclient.Client, error) {
 	dialer := tls.Dialer{Config: &tls.Config{RootCAs: c.cfg.Roots, MinVersion: tls.VersionTLS12}}
 	conn, err := dialer.DialContext(ctx, "tcp", c.cfg.Addr)
 	if err != nil {
 		if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
-			return ErrTLSCertificate.wrap(err)
+			return nil, ErrTLSCertificate.wrap(err)
 		}
-		return ErrConnection.wrap(err)
+		return nil, ErrConnection.wrap(err)
 	}
 
-	// go-imap manages its own deadlines, so close the socket to interrupt a blocked command.
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stop()
-	client := imapclient.New(conn, &imapclient.Options{
+	return imapclient.New(conn, &imapclient.Options{
 		WordDecoder: &mime.WordDecoder{CharsetReader: charset.Reader},
-	})
-	defer errutil.Ignore(client.Close)
+	}), nil
+}
+
+func (c *Client) authenticate(client *imapclient.Client) error {
 	if err := client.WaitGreeting(); err != nil {
 		return ErrGreeting.wrap(err)
 	}
@@ -95,5 +146,5 @@ func (c *Client) withConn(ctx context.Context, run func(*imapclient.Client, imap
 			return ErrEnable
 		}
 	}
-	return run(client, caps)
+	return nil
 }

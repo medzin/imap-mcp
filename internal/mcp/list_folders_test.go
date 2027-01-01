@@ -67,7 +67,7 @@ func TestCancelListFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	reader := bufio.NewReader(conn)
-	if _, command := readCommand(t, reader); command != "CAPABILITY" {
+	if _, command := imaptest.ReadCommand(t, reader); command != "CAPABILITY" {
 		t.Fatalf("expected CAPABILITY, got %q", command)
 	}
 	cancel()
@@ -102,7 +102,7 @@ func TestPreauthenticatedListFolders(t *testing.T) {
 			if _, err := fmt.Fprintf(conn, "* PREAUTH [CAPABILITY %s] Ready\r\n", tt.caps); err != nil {
 				t.Fatal(err)
 			}
-			tag, command := readCommand(t, bufio.NewReader(conn))
+			tag, command := imaptest.ReadCommand(t, bufio.NewReader(conn))
 			if !strings.HasPrefix(command, "LIST ") || !strings.Contains(command, "STATUS") {
 				t.Fatalf("expected LIST with STATUS immediately after PREAUTH, got %q", command)
 			}
@@ -124,7 +124,7 @@ func TestListFoldersOverlappingCapabilities(t *testing.T) {
 	if _, err := io.WriteString(conn, "* OK [CAPABILITY IMAP4rev1] Ready\r\n"); err != nil {
 		t.Fatal(err)
 	}
-	tag, command := readCommand(t, reader)
+	tag, command := imaptest.ReadCommand(t, reader)
 	if !strings.HasPrefix(command, "LOGIN ") {
 		t.Fatal("expected LOGIN")
 	}
@@ -133,8 +133,8 @@ func TestListFoldersOverlappingCapabilities(t *testing.T) {
 	}
 	// go-imap refreshes capabilities alongside our explicit request when LOGIN omits them.
 	// If an upgrade removes that overlap, the second read will time out. Retire this test then.
-	first, cmd1 := readCommand(t, reader)
-	second, cmd2 := readCommand(t, reader)
+	first, cmd1 := imaptest.ReadCommand(t, reader)
+	second, cmd2 := imaptest.ReadCommand(t, reader)
 	if cmd1 != "CAPABILITY" || cmd2 != "CAPABILITY" {
 		t.Fatal("expected overlapping CAPABILITY commands")
 	}
@@ -142,7 +142,7 @@ func TestListFoldersOverlappingCapabilities(t *testing.T) {
 	if _, err := fmt.Fprintf(conn, caps+caps+"%s OK Done\r\n%s OK Done\r\n", first, second); err != nil {
 		t.Fatal(err)
 	}
-	tag, command = readCommand(t, reader)
+	tag, command = imaptest.ReadCommand(t, reader)
 	if !strings.HasPrefix(command, "LIST ") || !strings.Contains(command, "STATUS") {
 		t.Fatalf("expected LIST with STATUS, got %q", command)
 	}
@@ -166,7 +166,7 @@ func TestListFoldersUTF8Only(t *testing.T) {
 			if _, err := io.WriteString(conn, "* PREAUTH [CAPABILITY IMAP4rev1 ENABLE UTF8=ONLY] Ready\r\n"); err != nil {
 				t.Fatal(err)
 			}
-			tag, command := readCommand(t, reader)
+			tag, command := imaptest.ReadCommand(t, reader)
 			if command != "ENABLE UTF8=ACCEPT" {
 				t.Fatalf("expected ENABLE UTF8=ACCEPT, got %q", command)
 			}
@@ -177,7 +177,7 @@ func TestListFoldersUTF8Only(t *testing.T) {
 				checkToolError(t, <-result, tt.wantErr)
 				return
 			}
-			tag, command = readCommand(t, reader)
+			tag, command = imaptest.ReadCommand(t, reader)
 			if !strings.HasPrefix(command, "LIST ") {
 				t.Fatalf("expected LIST, got %q", command)
 			}
@@ -197,7 +197,7 @@ func TestListFoldersDisconnect(t *testing.T) {
 	if _, err := io.WriteString(conn, "* PREAUTH [CAPABILITY IMAP4rev1] Ready\r\n"); err != nil {
 		t.Fatal(err)
 	}
-	if _, command := readCommand(t, bufio.NewReader(conn)); !strings.HasPrefix(command, "LIST ") {
+	if _, command := imaptest.ReadCommand(t, bufio.NewReader(conn)); !strings.HasPrefix(command, "LIST ") {
 		t.Fatalf("expected LIST, got %q", command)
 	}
 	if err := conn.Close(); err != nil {
@@ -222,7 +222,7 @@ func TestLoginFailure(t *testing.T) {
 			if _, err := io.WriteString(conn, "* OK [CAPABILITY IMAP4rev1] Ready\r\n"); err != nil {
 				t.Fatal(err)
 			}
-			tag, command := readCommand(t, bufio.NewReader(conn))
+			tag, command := imaptest.ReadCommand(t, bufio.NewReader(conn))
 			if !strings.HasPrefix(command, "LOGIN ") {
 				t.Fatal("expected LOGIN")
 			}

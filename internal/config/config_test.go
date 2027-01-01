@@ -48,6 +48,7 @@ func TestLoad(t *testing.T) {
 	t.Setenv("IMAP_PASSWORD_FILE", password)
 	t.Setenv("IMAP_CA_FILE", "")
 	t.Setenv("IMAP_TIMEOUT", "3s")
+	t.Setenv("IMAP_IDLE_TIMEOUT", "2m")
 
 	cfg, err := Load()
 	if err != nil {
@@ -56,7 +57,7 @@ func TestLoad(t *testing.T) {
 	if cfg.MCPAddr != "127.0.0.1:8080" {
 		t.Errorf("unexpected default MCP address %q", cfg.MCPAddr)
 	}
-	if cfg.IMAP.Username != "tester" || cfg.IMAP.Password != " pass word " || cfg.IMAP.Timeout != 3*time.Second {
+	if cfg.IMAP.Username != "tester" || cfg.IMAP.Password != " pass word " || cfg.IMAP.Timeout != 3*time.Second || cfg.IMAP.IdleTimeout != 2*time.Minute {
 		t.Error("unexpected credentials or timeout")
 	}
 	for _, tt := range []struct {
@@ -69,6 +70,8 @@ func TestLoad(t *testing.T) {
 		{"unknown unit", "IMAP_TIMEOUT", "2x", "15s", true},
 		{"zero timeout", "IMAP_TIMEOUT", "0s", "positive", false},
 		{"negative timeout", "IMAP_TIMEOUT", "-1s", "positive", false},
+		{"invalid idle timeout", "IMAP_IDLE_TIMEOUT", "private", "valid unit", true},
+		{"zero idle timeout", "IMAP_IDLE_TIMEOUT", "0s", "positive", false},
 		{"missing username", "IMAP_USERNAME_FILE", "", "required", false},
 		{"missing password file", "IMAP_PASSWORD_FILE", filepath.Join(dir, "missing"), "cannot read", true},
 		{"invalid certificate", "IMAP_CA_FILE", user, "no certificates", false},
