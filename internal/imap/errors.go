@@ -28,6 +28,10 @@ var (
 	ErrUnavailable    = &Kind{"LOGIN", "unavailable", "service unavailable"}
 	ErrLogin          = &Kind{"LOGIN", "login", "LOGIN failed"}
 	ErrListFolders    = &Kind{"LIST", "list_folders", "LIST failed"}
+
+	ErrInvalidFolder     = &Kind{"STATUS", "invalid_folder", "invalid folder name"}
+	ErrFolderUnavailable = &Kind{"STATUS", "folder_unavailable", "folder does not exist or is not selectable"}
+	ErrFolderStatus      = &Kind{"STATUS", "get_folder_status", "STATUS failed"}
 )
 
 func (k *Kind) wrap(cause error) error {
@@ -38,6 +42,14 @@ func (k *Kind) wrap(cause error) error {
 		return fmt.Errorf("%w: %w: %w", k, ErrConnection, cause)
 	}
 	return fmt.Errorf("%w: %w", k, cause)
+}
+
+func statusError(err error) error {
+	resp, ok := errors.AsType[*imap.Error](err)
+	if ok && resp.Type == imap.StatusResponseTypeNo && strings.EqualFold(string(resp.Code), string(imap.ResponseCodeNonExistent)) {
+		return ErrFolderUnavailable.wrap(err)
+	}
+	return ErrFolderStatus.wrap(err)
 }
 
 func loginError(err error) error {

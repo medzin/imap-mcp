@@ -1,10 +1,20 @@
 package imap
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/emersion/go-imap/v2"
 )
+
+func TestGetFolderStatusInvalidName(t *testing.T) {
+	client := New(Config{})
+	for _, name := range []string{"", "folder\x00", "folder\r", "folder\n"} {
+		if _, err := client.GetFolderStatus(t.Context(), name); !errors.Is(err, ErrInvalidFolder) {
+			t.Errorf("GetFolderStatus(%q) returned %v, want ErrInvalidFolder", name, err)
+		}
+	}
+}
 
 func TestListOptions(t *testing.T) {
 	for _, tt := range []struct {

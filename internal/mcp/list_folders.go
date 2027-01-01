@@ -12,7 +12,8 @@ func (t tools) registerListFolders(server *sdk.Server) {
 	sdk.AddTool(server, &sdk.Tool{
 		Name: "list_folders",
 		Description: "List IMAP folders. Takes no arguments. Each folder includes its full name, hierarchy delimiter, " +
-			"whether it can be selected, special uses, and total and unread message counts. Unavailable counts are null.",
+			"whether it can be selected, special uses, and total and unread message counts. " +
+			"If counts are null for a selectable folder, use get_folder_status.",
 		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true},
 	}, t.listFolders)
 }
