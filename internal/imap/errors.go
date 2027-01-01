@@ -33,6 +33,14 @@ var (
 	ErrInvalidFolder     = &Kind{"STATUS", "invalid_folder", "invalid folder name"}
 	ErrFolderUnavailable = &Kind{"STATUS", "folder_unavailable", "folder does not exist or is not selectable"}
 	ErrFolderStatus      = &Kind{"STATUS", "get_folder_status", "STATUS failed"}
+
+	ErrInvalidSearch = &Kind{"UID SEARCH", "invalid_search", "invalid search filter"}
+	ErrInvalidDates  = &Kind{"UID SEARCH", "invalid_dates", "invalid date range"}
+	ErrInvalidPage   = &Kind{"UID SEARCH", "invalid_page", "invalid search page"}
+	ErrExamine       = &Kind{"EXAMINE", "examine", "EXAMINE failed"}
+	ErrFolderChanged = &Kind{"EXAMINE", "folder_changed", "folder UIDVALIDITY changed"}
+	ErrSearch        = &Kind{"UID SEARCH", "search_messages", "UID SEARCH failed"}
+	ErrFetch         = &Kind{"UID FETCH", "fetch_messages", "UID FETCH failed"}
 )
 
 func (k *Kind) wrap(cause error) error {
@@ -42,19 +50,17 @@ func (k *Kind) wrap(cause error) error {
 	if disconnected && k != ErrConnection {
 		return fmt.Errorf("%w: %w: %w", k, ErrConnection, cause)
 	}
-	if resp, ok := errors.AsType[*imap.Error](cause); ok && resp.Type == imap.StatusResponseTypeNo &&
-		strings.EqualFold(string(resp.Code), string(imap.ResponseCodeUnavailable)) {
-		return fmt.Errorf("%w: %w: %w", k, ErrUnavailable, cause)
+	if resp, ok := errors.AsType[*imap.Error](cause); ok && resp.Type == imap.StatusResponseTypeNo {
+		switch imap.ResponseCode(strings.ToUpper(string(resp.Code))) {
+		case imap.ResponseCodeUnavailable:
+			return fmt.Errorf("%w: %w: %w", k, ErrUnavailable, cause)
+		case imap.ResponseCodeNonExistent:
+			if k == ErrFolderStatus || k == ErrExamine {
+				return fmt.Errorf("%w: %w: %w", k, ErrFolderUnavailable, cause)
+			}
+		}
 	}
 	return fmt.Errorf("%w: %w", k, cause)
-}
-
-func statusError(err error) error {
-	resp, ok := errors.AsType[*imap.Error](err)
-	if ok && resp.Type == imap.StatusResponseTypeNo && strings.EqualFold(string(resp.Code), string(imap.ResponseCodeNonExistent)) {
-		return ErrFolderUnavailable.wrap(err)
-	}
-	return ErrFolderStatus.wrap(err)
 }
 
 func loginError(err error) error {
@@ -95,6 +101,8 @@ func Classify(err error) Failure {
 		kind = ErrConnection
 	} else if errors.Is(err, ErrUnavailable) {
 		kind = ErrUnavailable
+	} else if errors.Is(err, ErrFolderUnavailable) {
+		kind = ErrFolderUnavailable
 	}
 	return Failure{kind, operation, kind.category, detail}
 }

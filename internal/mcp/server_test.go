@@ -2,9 +2,11 @@ package mcp_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"log/slog"
 	"net"
 	"net/http/httptest"
 	"slices"
@@ -32,7 +34,30 @@ func connect(t *testing.T, ctx context.Context, cfg imap.Config) *sdk.ClientSess
 	return session
 }
 
-func TestFolderToolsReadOnly(t *testing.T) {
+func TestToolArgumentErrorsRedactInput(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	session := connect(t, t.Context(), imap.Config{})
+	const private = "private excerpt"
+	for _, params := range []*sdk.CallToolParams{
+		{Name: "search_messages", Arguments: map[string]any{"body": []string{private}}},
+		{Name: "get_folder_status", Arguments: map[string]any{"folder": []string{private}}},
+	} {
+		logs.Reset()
+		got, err := session.CallTool(t.Context(), params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkToolError(t, got, "Invalid tool arguments")
+		if strings.Contains(logs.String(), private) || strings.Count(logs.String(), "\n") != 1 {
+			t.Errorf("expected one sanitized log for %s", params.Name)
+		}
+	}
+}
+
+func TestToolsReadOnly(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	session := connect(t, ctx, imap.Config{})
@@ -40,7 +65,7 @@ func TestFolderToolsReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"list_folders", "get_folder_status"} {
+	for _, name := range []string{"list_folders", "get_folder_status", "search_messages"} {
 		i := slices.IndexFunc(tools.Tools, func(tool *sdk.Tool) bool { return tool.Name == name })
 		if i < 0 || tools.Tools[i].Annotations == nil || !tools.Tools[i].Annotations.ReadOnlyHint {
 			t.Errorf("expected a read-only %s tool", name)
